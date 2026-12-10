@@ -2,14 +2,19 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Plus, Wallet, Clock, CheckCircle2, Lock } from "lucide-react";
+import { ArrowLeft, Plus, Wallet, Clock, CheckCircle2, Lock, RefreshCw, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useFetchData } from "@/hooks/useApi";
+import { useQueryClient } from "@tanstack/react-query";
+import { postData } from "@/config/apiHelpers";
+import { toast } from "sonner";
 import { formatCurrency } from "@/lib/utils";
 
 export default function MyInvestmentsPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState("active"); // "active" or "completed"
+  const [reinvestingId, setReinvestingId] = useState(null);
   const { data: settingsRes } = useFetchData("/settings", ["platform-settings"]);
   const settings = settingsRes?.settings || {};
   const { data: invRes, isLoading, refetch } = useFetchData("/users/me/investments", ["my-investments"], {
@@ -24,6 +29,27 @@ export default function MyInvestmentsPage() {
   const investments = invRes?.data || { active: [], completed: [], stats: { total_invested: 0, active_count: 0, est_monthly: 0 } };
   
   const currentList = activeTab === "active" ? investments.active : investments.completed;
+
+  const handleReinvest = async (inv) => {
+    setReinvestingId(inv.id);
+    try {
+      const data = await postData("/plans/reinvest", { investmentId: inv.id });
+      if (data?.success) {
+        queryClient.invalidateQueries({ queryKey: ["my-investments"] });
+        queryClient.invalidateQueries({ queryKey: ["user"] });
+        queryClient.invalidateQueries({ queryKey: ["profile"] });
+        queryClient.invalidateQueries({ queryKey: ["transactions"] });
+        toast.success(data.message || "Profit reinvested successfully!");
+        setActiveTab("active");
+      } else {
+        toast.error(data?.error || "Failed to reinvest profit");
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.error || err?.message || "Failed to reinvest profit");
+    } finally {
+      setReinvestingId(null);
+    }
+  };
 
   return (
     <div className="flex flex-col h-full bg-transparent overflow-y-auto  [&::-webkit-scrollbar]:hidden">
@@ -146,9 +172,25 @@ export default function MyInvestmentsPage() {
                     </div>
                   )}
                   {activeTab === 'completed' && (
-                    <div className="flex items-center gap-1.5 text-green-400 text-[11px]">
-                      <CheckCircle2 size={12} />
-                      <span>Successfully matured</span>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-1.5 text-green-400 text-[11px]">
+                        <CheckCircle2 size={12} />
+                        <span>Successfully matured</span>
+                      </div>
+                      {inv.plan?.status && Number(inv.total_paid || 0) >= Number(inv.plan?.min_investment || 0) && (
+                        <button
+                          onClick={() => handleReinvest(inv)}
+                          disabled={reinvestingId === inv.id}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0073b6] hover:bg-[#005f96] disabled:opacity-50 text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                        >
+                          {reinvestingId === inv.id ? (
+                            <Loader2 size={12} className="animate-spin" />
+                          ) : (
+                            <RefreshCw size={12} />
+                          )}
+                          <span>Reinvest Profit</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
